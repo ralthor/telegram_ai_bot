@@ -1,0 +1,59 @@
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      IMAGE_TAG:
+        description: "Image tag to deploy (e.g., commit SHA)"
+        required: true
+        type: string
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify required secrets
+        run: |
+          missing=()
+          [[ -z "${{ secrets.SSH_HOST }}" ]] && missing+=("SSH_HOST")
+          [[ -z "${{ secrets.SSH_USER }}" ]] && missing+=("SSH_USER")
+          [[ -z "${{ secrets.SSH_PRIVATE_KEY }}" ]] && missing+=("SSH_PRIVATE_KEY")
+          [[ -z "${{ secrets.BOT_DEPLOY_PATH }}" ]] && missing+=("BOT_DEPLOY_PATH")
+          [[ -z "${{ secrets.IMAGE_REPO }}" ]] && missing+=("IMAGE_REPO")
+          [[ -z "${{ secrets.OPENAI_API_KEY }}" ]] && missing+=("OPENAI_API_KEY")
+          [[ -z "${{ secrets.TELEGRAM_BOT_TOKEN }}" ]] && missing+=("TELEGRAM_BOT_TOKEN")
+          [[ -z "${{ secrets.TELEGRAM_BOT_ALLOWED_USERS }}" ]] && missing+=("TELEGRAM_BOT_ALLOWED_USERS")
+          [[ -z "${{ secrets.TELEGRAM_BOT_PASSWORD }}" ]] && missing+=("TELEGRAM_BOT_PASSWORD")
+          if [ ${#missing[@]} -ne 0 ]; then
+            echo "Missing required secrets: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Roll back to selected image tag
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          IMAGE_REPO: ${{ secrets.IMAGE_REPO }}
+          IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_BOT_ALLOWED_USERS: ${{ secrets.TELEGRAM_BOT_ALLOWED_USERS }}
+          TELEGRAM_BOT_PASSWORD: ${{ secrets.TELEGRAM_BOT_PASSWORD }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: IMAGE_REPO,IMAGE_TAG,OPENAI_API_KEY,TELEGRAM_BOT_TOKEN,TELEGRAM_BOT_ALLOWED_USERS,TELEGRAM_BOT_PASSWORD
+          script: |
+            set -euo pipefail
+            cd "${{ secrets.BOT_DEPLOY_PATH }}"
+            cat > .env <<EOF
+            IMAGE_REPO=${IMAGE_REPO}
+            IMAGE_TAG=${IMAGE_TAG}
+            OPENAI_API_KEY=${OPENAI_API_KEY}
+            TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+            TELEGRAM_BOT_ALLOWED_USERS=${TELEGRAM_BOT_ALLOWED_USERS}
+            TELEGRAM_BOT_PASSWORD=${TELEGRAM_BOT_PASSWORD}
+            EOF
+            docker compose pull
+            docker compose up -d
+            echo "Rolled back to IMAGE_TAG=${IMAGE_TAG}"

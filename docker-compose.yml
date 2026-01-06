@@ -1,0 +1,8 @@
+version: "3.9"
+
+services:
+  telegram-bot:
+    image: ${IMAGE_REPO}:${IMAGE_TAG}
+    env_file:
+      - .env
+    restart: unless-stopped
